@@ -13,7 +13,7 @@ from flask import Flask
 from flask import Response
 from flask import request
 from flask import jsonify
-from rabbitmq import Publisher
+from payment.app.rabbitmq import Publisher
 # Prometheus
 import prometheus_client
 from prometheus_client import Counter, Histogram

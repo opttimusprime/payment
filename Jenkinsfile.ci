@@ -1,0 +1,130 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        AWS_REGION   = 'us-east-1'
+        ECR_REGISTRY = '717090908085.dkr.ecr.us-east-1.amazonaws.com'
+        ECR_REPO     = 'roboshop/payment'
+        CD_JOB       = 'payment-cd'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Generate Image Tag') {
+            steps {
+                script {
+                    env.GIT_SHORT_COMMIT = sh(
+                        script: 'git rev-parse --short HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    env.IMAGE_TAG = "${BUILD_NUMBER}-${GIT_SHORT_COMMIT}"
+                    env.IMAGE_URI = "${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}"
+
+                    echo "Image Tag: ${IMAGE_TAG}"
+                    echo "Image URI: ${IMAGE_URI}"
+                }
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh '''
+                    docker build -t "${IMAGE_URI}" .
+                '''
+            }
+        }
+
+        stage('Login to ECR') {
+            steps {
+                sh '''
+                    aws ecr get-login-password \
+                        --region "${AWS_REGION}" | \
+                    docker login \
+                        --username AWS \
+                        --password-stdin "${ECR_REGISTRY}"
+                '''
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                sh '''
+                    docker push "${IMAGE_URI}"
+                '''
+            }
+        }
+
+        stage('Get Image Digest') {
+            steps {
+                script {
+                    env.IMAGE_DIGEST = sh(
+                        script: '''
+                            aws ecr describe-images \
+                                --repository-name "${ECR_REPO}" \
+                                --image-ids imageTag="${IMAGE_TAG}" \
+                                --region "${AWS_REGION}" \
+                                --query 'imageDetails[0].imageDigest' \
+                                --output text
+                        ''',
+                        returnStdout: true
+                    ).trim()
+
+                    if (!(env.IMAGE_DIGEST ==~ /sha256:[a-f0-9]{64}/)) {
+                        error("Failed to retrieve valid image digest")
+                    }
+
+                    echo "Image Digest: ${IMAGE_DIGEST}"
+                }
+            }
+        }
+
+        stage('Trigger CD Pipeline') {
+            steps {
+                build job: "${CD_JOB}",
+                    parameters: [
+                        string(
+                            name: 'IMAGE_DIGEST',
+                            value: "${IMAGE_DIGEST}"
+                        )
+                    ],
+                    wait: true,
+                    propagate: true
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Payment CI pipeline completed successfully.'
+        }
+
+        failure {
+            echo 'Payment CI pipeline failed.'
+        }
+
+        always {
+            sh '''
+                if [ -n "${IMAGE_URI:-}" ]; then
+                    docker rmi "${IMAGE_URI}" || true
+                fi
+
+                docker logout "${ECR_REGISTRY}" || true
+            '''
+
+            cleanWs()
+        }
+    }
+}
