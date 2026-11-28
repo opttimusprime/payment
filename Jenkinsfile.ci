@@ -11,7 +11,7 @@ pipeline {
         AWS_REGION   = 'us-east-1'
         ECR_REGISTRY = '717090908085.dkr.ecr.us-east-1.amazonaws.com'
         ECR_REPO     = 'roboshop/payment'
-        CD_JOB       = 'payment-cd'
+        CD_JOB       = 'rs-payment-cd'
     }
 
     stages {
