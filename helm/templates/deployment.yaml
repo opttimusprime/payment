@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: payment
-          image: "717090908085.dkr.ecr.us-east-1.amazonaws.com/roboshop/payment@{{ .Values.image.digest }}"
+          image: "072128243585.dkr.ecr.ap-southeast-2.amazonaws.com/roboshop/payment@{{ .Values.image.digest }}"
           imagePullPolicy: IfNotPresent
 
           ports:
@@ -35,6 +35,21 @@ spec:
 
             - name: USER_PORT
               value: "8080"
+
+            - name: AMQP_HOST
+              value: rabbitmq.rabbitmq.svc.cluster.local
+
+            - name: AMQP_USER
+              valueFrom:
+                secretKeyRef:
+                  name: payment-secret
+                  key: rabbitmq_username
+
+            - name: AMQP_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: payment-secret
+                  key: rabbitmq_password
 
           resources:
             requests:
