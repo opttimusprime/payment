@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -35,6 +36,46 @@ pipeline {
 
                     echo "Image Tag: ${IMAGE_TAG}"
                     echo "Image URI: ${IMAGE_URI}"
+                }
+            }
+        }
+
+        stage('Validate Application') {
+            steps {
+                sh '''
+                    test -f app/payment.py
+                    test -f app/rabbitmq.py
+                    test -f app/payment.ini
+                    test -f app/requirements.txt
+                    test -f Dockerfile
+
+                    echo "Payment application files validated"
+                '''
+            }
+        }
+
+        stage('SonarQube Scan') {
+            steps {
+                script {
+                    def scannerHome = tool 'SonarScanner'
+
+                    withSonarQubeEnv('SonarQube') {
+                        sh """
+                            "${scannerHome}/bin/sonar-scanner" \
+                                -Dsonar.projectKey=roboshop-payment \
+                                -Dsonar.projectName=roboshop-payment \
+                                -Dsonar.sources=app \
+                                -Dsonar.python.version=3.11
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
                 }
             }
         }
