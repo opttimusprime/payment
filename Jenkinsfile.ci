@@ -88,6 +88,30 @@ pipeline {
             }
         }
 
+        stage('Trivy Image Scan') {
+            steps {
+                sh '''
+                    mkdir -p trivy-reports
+
+                    curl -fsSL \
+                      https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/html.tpl \
+                      -o html.tpl
+
+                    trivy image \
+                      --format template \
+                      --template "@html.tpl" \
+                      -o trivy-reports/trivy-report.html \
+                      "${IMAGE_URI}"
+
+                    trivy image \
+                      --severity HIGH,CRITICAL \
+                      --exit-code 0 \
+                      --no-progress \
+                      "${IMAGE_URI}"
+                '''
+            }
+        }
+
         stage('Login to ECR') {
             steps {
                 sh '''
@@ -157,6 +181,15 @@ pipeline {
         }
 
         always {
+            publishHTML([
+                allowMissing: true,
+                alwaysLinkToLastBuild: true,
+                keepAll: true,
+                reportDir: 'trivy-reports',
+                reportFiles: 'trivy-report.html',
+                reportName: 'Trivy Security Report'
+            ])
+
             sh '''
                 if [ -n "${IMAGE_URI:-}" ]; then
                     docker rmi "${IMAGE_URI}" || true
